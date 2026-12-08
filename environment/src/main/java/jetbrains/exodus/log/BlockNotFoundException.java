@@ -17,7 +17,7 @@ package jetbrains.exodus.log;
 
 import org.jetbrains.annotations.NotNull;
 
-class BlockNotFoundException extends DataCorruptionException {
+public class BlockNotFoundException extends DataCorruptionException {
 
     private BlockNotFoundException(final String message, final long address, final long fileLengthBound) {
         super(message + LogUtil.getWrongAddressErrorMessage(address, fileLengthBound));

@@ -34,6 +34,7 @@ import jetbrains.exodus.tree.patricia.UnexpectedLoggableException
 import jetbrains.exodus.util.DeferredIO
 import mu.KLogging
 import java.io.File
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.*
@@ -152,6 +153,21 @@ class GarbageCollector(internal val environment: EnvironmentImpl) {
     }
 
     internal fun isFileCleaned(file: Long) = pendingFilesToDelete.contains(file)
+
+    /**
+     * Creates the [STOP_GC_FILE] marker which disables file cleaning until the database is compacted.
+     */
+    internal fun createStopGcFile() {
+        try {
+            Files.createFile(Paths.get(environment.location).resolve(STOP_GC_FILE))
+        } catch (_: FileAlreadyExistsException) {
+            // GC is already disabled
+        } catch (e: Throwable) {
+            loggingError(e) {
+                "Error creating stop file: ${e.message}\n"
+            }
+        }
+    }
 
     /**
      * For tests only!!!
@@ -331,13 +347,7 @@ class GarbageCollector(internal val environment: EnvironmentImpl) {
                 "Error during cleaning files: ${e.message}\n"
             }
 
-            try {
-                Files.createFile(logPath.resolve(STOP_GC_FILE))
-            } catch (e: Throwable) {
-                loggingError(e) {
-                    "Error creating stop file: ${e.message}\n"
-                }
-            }
+            createStopGcFile()
 
             throw ExodusException.toExodusException(e)
         } finally {
