@@ -154,6 +154,9 @@ class GarbageCollector(internal val environment: EnvironmentImpl) {
 
     internal fun isFileCleaned(file: Long) = pendingFilesToDelete.contains(file)
 
+    internal val isStopGcFilePresent: Boolean
+        get() = Files.exists(Paths.get(environment.location).resolve(STOP_GC_FILE))
+
     /**
      * Creates the [STOP_GC_FILE] marker which disables file cleaning until the database is compacted.
      */
@@ -245,9 +248,7 @@ class GarbageCollector(internal val environment: EnvironmentImpl) {
     }
 
     private fun doCleanFiles(fragmentedFiles: Iterator<Long>): Boolean {
-        val logPath = Paths.get(environment.location)
-
-        if (Files.exists(logPath.resolve(STOP_GC_FILE))) {
+        if (isStopGcFilePresent) {
             val ts = System.currentTimeMillis()
 
             val printBrokenMessage = lastBrokenMessage + 15 * 60 * 1000 < ts

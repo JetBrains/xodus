@@ -294,9 +294,19 @@ class UtilizationProfile(private val env: EnvironmentImpl, private val gc: Garba
     }
 
     /**
-     * Reloads utilization profile.
+     * Reloads utilization profile. Does nothing if GC is disabled by the [GarbageCollector.STOP_GC_FILE],
+     * since computed utilization cannot be used for cleaning anyway.
+     *
+     * @return queued job or `null` if the job was not queued
      */
     fun computeUtilizationFromScratch() : Job? {
+        if (gc.isStopGcFilePresent) {
+            GarbageCollector.loggingInfo {
+                "Skipping calculation of log utilization from scratch at ${env.location}: " +
+                        "GC is disabled by ${GarbageCollector.STOP_GC_FILE} file"
+            }
+            return null
+        }
         GarbageCollector.loggingInfo { "Queueing ComputeUtilizationFromScratchJob" }
         return gc.cleaner.getJobProcessor().queueAt(ComputeUtilizationFromScratchJob(gc), gc.startTime)
     }
