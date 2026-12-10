@@ -18,6 +18,7 @@ package jetbrains.exodus.gc
 import jetbrains.exodus.core.dataStructures.hash.LongHashMap
 import jetbrains.exodus.env.StoreConfig
 import jetbrains.exodus.env.TransactionBase
+import jetbrains.exodus.log.BlockNotFoundException
 
 internal class ComputeUtilizationFromScratchJob(gc: GarbageCollector) : GcJob(gc) {
 
@@ -42,14 +43,24 @@ internal class ComputeUtilizationFromScratchJob(gc: GarbageCollector) : GcJob(gc
                                 break
                             }
                             if (env.storeExists(storeName, txn)) {
-                                val store = env.openStore(storeName, StoreConfig.USE_EXISTING, txn)
-                                val it = (txn as TransactionBase).getTree(store).addressIterator()
-                                while (it.hasNext()) {
-                                    val address = it.next()
-                                    val loggable = log.read(address)
-                                    val fileAddress = log.getFileAddress(address)
-                                    usedSpace[fileAddress] = (usedSpace[fileAddress]
-                                            ?: 0L) + loggable.length()
+                                try {
+                                    val store = env.openStore(storeName, StoreConfig.USE_EXISTING, txn)
+                                    val it = (txn as TransactionBase).getTree(store).addressIterator()
+                                    while (it.hasNext()) {
+                                        val address = it.next()
+                                        val loggable = try {
+                                            log.read(address)
+                                        } catch (e: BlockNotFoundException) {
+                                            onBlockNotFound(gc, storeName, e)
+                                            continue
+                                        }
+                                        val fileAddress = log.getFileAddress(address)
+                                        usedSpace[fileAddress] = (usedSpace[fileAddress]
+                                                ?: 0L) + loggable.length()
+                                    }
+                                } catch (e: BlockNotFoundException) {
+                                    // tree traversal itself failed, skip the rest of the store
+                                    onBlockNotFound(gc, storeName, e)
                                 }
                             }
                         }
@@ -66,5 +77,17 @@ internal class ComputeUtilizationFromScratchJob(gc: GarbageCollector) : GcJob(gc
         } finally {
             GarbageCollector.loggingInfo { "Finished calculation of log utilization from scratch at $location" }
         }
+    }
+
+    /**
+     * A missing block makes the computed utilization unreliable (the space it occupies is counted as free),
+     * so file cleaning is disabled by creating the stop file. The calculation itself goes on.
+     */
+    private fun onBlockNotFound(gc: GarbageCollector, storeName: String, e: BlockNotFoundException) {
+        GarbageCollector.loggingError(e) {
+            "Missing block detected during calculation of log utilization from scratch " +
+                    "at ${gc.environment.location}, store: $storeName. GC will be disabled."
+        }
+        gc.createStopGcFile()
     }
 }
