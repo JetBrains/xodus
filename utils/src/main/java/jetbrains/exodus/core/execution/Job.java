@@ -43,10 +43,23 @@ public abstract class Job {
         startedAt = 0L;
     }
 
+    /**
+     * Creates the job and queues it to the processor with {@link Priority#normal normal} priority.
+     *
+     * @see #Job(JobProcessor, Priority)
+     */
     protected Job(@NotNull final JobProcessor processor) {
         this(processor, Priority.normal);
     }
 
+    /**
+     * Creates the job and queues it to the processor with specified priority.
+     * <p>
+     * The job is queued before the constructor of a subclass initializes its fields, so the processor can execute
+     * the job while its fields still have default values. A subclass having fields used by {@link #execute()} should
+     * use the {@link #Job() no-arg constructor} and queue the job after construction, e.g. using
+     * {@link #queue(JobProcessor, Priority)}.
+     */
     protected Job(@NotNull final JobProcessor processor, @NotNull final Priority priority) {
         this.processor = processor;
         jobStartingHandlers = null;
