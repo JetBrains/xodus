@@ -280,6 +280,10 @@ internal open class MutableNode : NodeBase {
         }
         type = type plus PatriciaTreeBase.ROOT_BIT_WITH_BACKREF
         iterables[pos] = CompressedUnsignedLongByteIterable.getIterable(log.writtenHighAddress - startAddress)
+        // the log can pad the page before writing the root, so pad it in advance to compute the back reference
+        // from the address the root is actually written at
+        log.padPageBeforeRecordIfNecessary(structureId, CompoundByteIterable(iterables, pos + 2), expiredLoggables)
+        iterables[pos] = CompressedUnsignedLongByteIterable.getIterable(log.writtenHighAddress - startAddress)
         val data: ByteIterable = CompoundByteIterable(iterables, pos + 2)
         result =
             if (singleFile) {
