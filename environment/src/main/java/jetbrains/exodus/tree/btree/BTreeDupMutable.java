@@ -94,11 +94,16 @@ final class BTreeDupMutable extends BTreeMutable {
         if (!log.isLastWrittenFileAddress(startAddress)) {
             final byte writtenType = log.getWrittenLoggableType(startAddress, BTreeBase.DUP_LEAF);
             if (NullLoggable.isNullLoggable(writtenType)) {
-                final long lengthBound = log.getFileLengthBound();
-                final long alignment = startAddress % lengthBound;
-                startAddress += (lengthBound - alignment);
-                if (log.getWrittenHighAddress() < startAddress) {
-                    throw new IllegalStateException("Address alignment underflow: start address " + startAddress + ", alignment " + alignment);
+                // the data is preceded by nulls padding either the rest of the page or the rest of the file,
+                // so skip padded pages until the first page containing data
+                final long pageSize = log.getCachePageSize();
+                final long writtenHighAddress = log.getWrittenHighAddress();
+                do {
+                    startAddress += pageSize - startAddress % pageSize;
+                } while (startAddress < writtenHighAddress &&
+                        NullLoggable.isNullLoggable(log.getWrittenLoggableType(startAddress, BTreeBase.DUP_LEAF)));
+                if (writtenHighAddress < startAddress) {
+                    throw new IllegalStateException("Address alignment underflow: start address " + startAddress);
                 }
             }
         }
@@ -106,6 +111,10 @@ final class BTreeDupMutable extends BTreeMutable {
         final ByteIterable offsetIterable =
                 CompressedUnsignedLongByteIterable.getIterable(log.getWrittenHighAddress() - startAddress);
         iterables = new ByteIterable[]{keyIterable, key, sizeIterable, offsetIterable, rootDataIterable};
+        // the log can pad the page before writing the root, so pad it in advance to compute the offset
+        // from the address the root is actually written at
+        log.padPageBeforeRecordIfNecessary(structureId, new CompoundByteIterable(iterables), expired);
+        iterables[3] = CompressedUnsignedLongByteIterable.getIterable(log.getWrittenHighAddress() - startAddress);
         final ByteIterable data = new CompoundByteIterable(iterables);
         result = canRetry ? log.tryWrite(type, structureId, data, expired) : log.writeContinuously(type, structureId, data, expired);
         if (result < 0) {
