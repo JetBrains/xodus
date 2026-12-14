@@ -84,10 +84,9 @@ internal class ComputeUtilizationFromScratchJob(gc: GarbageCollector) : GcJob(gc
      * so file cleaning is disabled by creating the stop file. The calculation itself goes on.
      */
     private fun onBlockNotFound(gc: GarbageCollector, storeName: String, e: BlockNotFoundException) {
-        GarbageCollector.loggingError(e) {
-            "Missing block detected during calculation of log utilization from scratch " +
-                    "at ${gc.environment.location}, store: $storeName. GC will be disabled."
-        }
-        gc.createStopGcFile()
+        val reason = "Missing block detected during calculation of log utilization from scratch " +
+                "at ${gc.environment.location}, store: $storeName. GC will be disabled."
+        GarbageCollector.loggingError(e) { reason }
+        gc.createStopGcFile(reason, e)
     }
 }
