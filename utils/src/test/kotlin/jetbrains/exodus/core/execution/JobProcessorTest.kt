@@ -273,14 +273,11 @@ open class JobProcessorTest {
 
     }
 
-    internal class SleepJob(
-        processor: JobProcessor,
-        private var ticks: Long,
-        priority: Priority = Priority.normal
-    ) : Job(processor, priority) {
+    // queued only after construction, otherwise the job could be executed before ticks is initialized
+    internal class SleepJob(private val ticks: Long) : Job() {
 
-        init {
-            Assert.assertTrue(wasQueued())
+        internal constructor(processor: JobProcessor, ticks: Long, priority: Priority = Priority.normal) : this(ticks) {
+            Assert.assertTrue(queue(processor, priority))
         }
 
         override fun execute() {
