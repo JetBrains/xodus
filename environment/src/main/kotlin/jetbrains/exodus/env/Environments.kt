@@ -174,7 +174,8 @@ object Environments : KLogging() {
 
         val needsToBeMigrated = !env.log.formatWithHashCodeIsUsed
         if (ec.logDataReaderWriterProvider == DataReaderWriterProvider.DEFAULT_READER_WRITER_PROVIDER &&
-            (ec.envCompactOnOpen || ec.envCompactInSingleBatchOnOpen) && env.log.numberOfFiles > 1 || needsToBeMigrated
+            (ec.envCompactOnOpen || ec.envCompactInSingleBatchOnOpen) &&
+            (env.log.numberOfFiles > 1 || env.gc.isStopGcFilePresent) || needsToBeMigrated
         ) {
 
             if (needsToBeMigrated) {
