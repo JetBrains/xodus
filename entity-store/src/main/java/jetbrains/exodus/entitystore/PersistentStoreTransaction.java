@@ -687,11 +687,23 @@ public class PersistentStoreTransaction implements StoreTransaction, TxnGetterSt
     }
 
     public void addCachedInstance(@NotNull final CachedInstanceIterable cached) {
-        final EntityIterableCacheAdapter localCache = getLocalCache();
+        addCachedInstance(getLocalCache(), cached);
+    }
+
+    public void addCachedInstanceToLatestCache(@NotNull final CachedInstanceIterable cached) {
+        final EntityIterableCacheAdapter latestCache =
+                (EntityIterableCacheAdapter) store.getEntityIterableCache().getCacheAdapter();
+        if (latestCache != getLocalCache()) {
+            addCachedInstance(latestCache, cached);
+        }
+    }
+
+    private void addCachedInstance(@NotNull final EntityIterableCacheAdapter cacheAdapter,
+                                   @NotNull final CachedInstanceIterable cached) {
         final EntityIterableHandle handle = cached.getHandle();
-        final EntityIterableBase existing = localCache.getObject(handle);
+        final EntityIterableBase existing = cacheAdapter.getObject(handle);
         if (existing == null || existing.getHandle().isExpired()) {
-            localCache.cacheObject(handle, cached);
+            cacheAdapter.cacheObject(handle, cached);
             store.getEntityIterableCache().setCachedCount(handle, cached.size());
         }
     }
