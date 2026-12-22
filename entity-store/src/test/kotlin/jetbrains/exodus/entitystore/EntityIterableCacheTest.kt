@@ -42,6 +42,7 @@ class EntityIterableCacheTest : EntityStoreTestBase() {
     override fun casesThatDontNeedExplicitTxn() = arrayOf(
         "testTotalHits",
         "testCacheTransactionIsolation",
+        "testInconsistentIterableDoesNotLeakOldSnapshot",
         "testStressReadPerformance",
         "testStressWritePerformance",
     )
@@ -94,6 +95,38 @@ class EntityIterableCacheTest : EntityStoreTestBase() {
             assertEquals(1L, cache.getCachedCount(handle))
         } finally {
             txn.abort()
+        }
+    }
+
+    fun testInconsistentIterableDoesNotLeakOldSnapshot() {
+        val store = entityStore
+        store.executeInTransaction { it.newEntity("Issue") }
+
+        val oldTxn = store.beginReadonlyTransaction()
+        try {
+            thread { store.executeInTransaction { it.newEntity("Issue") } }.join()
+            val inconsistent = object : EntityIterableBase(oldTxn) {
+                private val source = oldTxn.getAll("User") as EntityIterableBase
+
+                override fun getIteratorImpl(txn: PersistentStoreTransaction) = source.getIteratorImpl(txn)
+
+                override fun getHandleImpl(): EntityIterableHandle =
+                    object : EntityIterableHandleDecorator(store, EntityIterableType.SEARCH_RESULTS, source.handle) {
+                        override fun isConsistent() = false
+                    }
+            }
+            inconsistent.getOrCreateCachedInstance(oldTxn)
+            assertEquals(1L, (oldTxn.getAll("Issue") as EntityIterableBase).getOrCreateCachedInstance(oldTxn).size())
+            store.executeInReadonlyTransaction { txn ->
+                assertNotNull((txn as PersistentStoreTransaction).getCachedInstance(inconsistent))
+            }
+        } finally {
+            oldTxn.abort()
+        }
+
+        store.executeInReadonlyTransaction { txn ->
+            val issues = txn.getAll("Issue") as EntityIterableBase
+            assertEquals(2L, issues.getOrCreateCachedInstance(txn as PersistentStoreTransaction).size())
         }
     }
 
