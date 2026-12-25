@@ -1886,14 +1886,7 @@ class Log(val config: LogConfig, expectedEnvironmentVersion: Int) : Closeable, C
             recordLength += dataLengthIterable.length
             recordLength += dataLength
 
-            val leftInPage =
-                cachePageSize - (result.toInt() and (cachePageSize - 1)) - BufferedDataWriter.HASH_CODE_SIZE
-            val delta =
-                if (leftInPage in 1 until recordLength && recordLength < (cachePageSize shr 4)) {
-                    leftInPage + BufferedDataWriter.HASH_CODE_SIZE
-                } else {
-                    0
-                }
+            val delta = getPagePaddingBeforeRecord(result, recordLength)
 
             if (!writer.fitsIntoSingleFile(fileLengthBound, recordLength + delta)) {
                 return -1L
@@ -1922,6 +1915,47 @@ class Log(val config: LogConfig, expectedEnvironmentVersion: Int) : Closeable, C
 
         writer.closeFileIfNecessary(fileLengthBound, config.isFullFileReadonly)
         return result
+    }
+
+    /**
+     * Pads the current page with nulls if [writeContinuously] would do so before writing a record with specified
+     * structure id and data. A record which contains an offset depending on its own address (e.g. a back reference
+     * to the start of a saved tree) should be prepared by calling this method before the offset is computed,
+     * otherwise the offset would be understated by the size of the padding.
+     */
+    fun padPageBeforeRecordIfNecessary(
+        structureId: Int, data: ByteIterable,
+        expiredLoggables: ExpiredLoggableCollection
+    ) {
+        if (rwIsReadonly) {
+            throw ExodusException("Environment is working in read-only mode. No writes are allowed")
+        }
+
+        val address = writer.currentHighAddress
+        val recordLength = 1 + CompressedUnsignedLongByteIterable.getCompressedSize(structureId.toLong()) +
+                CompressedUnsignedLongByteIterable.getCompressedSize(data.length.toLong()) + data.length
+        val delta = getPagePaddingBeforeRecord(address, recordLength)
+
+        if (delta > 0 && writer.fitsIntoSingleFile(fileLengthBound, recordLength + delta)) {
+            val written = writer.padPageWithNulls()
+
+            assert(written == delta)
+            expiredLoggables.add(address, written)
+        }
+    }
+
+    /**
+     * Returns the number of bytes the current page is padded with before writing a record of specified length
+     * at specified address, so that a small record doesn't span page boundary.
+     */
+    private fun getPagePaddingBeforeRecord(address: Long, recordLength: Int): Int {
+        val leftInPage =
+            cachePageSize - (address.toInt() and (cachePageSize - 1)) - BufferedDataWriter.HASH_CODE_SIZE
+        return if (leftInPage in 1 until recordLength && recordLength < (cachePageSize shr 4)) {
+            leftInPage + BufferedDataWriter.HASH_CODE_SIZE
+        } else {
+            0
+        }
     }
 
     private fun beforeWrite(): Long {
